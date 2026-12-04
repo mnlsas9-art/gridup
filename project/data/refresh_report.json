@@ -1,17 +1,7 @@
 {
-  "places": 901,
-  "values": 82899,
-  "warnings": [
-    "option demand_flex: needs research before it can be shown",
-    "option efficiency_retrofit: needs research before it can be shown",
-    "option plugin_solar: needs research before it can be shown",
-    "option community_solar_storage: needs research before it can be shown",
-    "option home_battery_vpp: needs research before it can be shown",
-    "option networked_geothermal_hoa: needs research before it can be shown",
-    "option peak_micro_generation: needs research before it can be shown",
-    "option plant_life_extension: needs research before it can be shown",
-    "option micro_nuclear: needs research before it can be shown"
-  ],
+  "places": 31105,
+  "values": 292930,
+  "warnings": [],
   "anomalies": [],
   "anomaly_note": null
 }
