@@ -30,8 +30,8 @@ def _get(year: int, variables: list[str], geo: str, within: str | None = None) -
     return [dict(zip(head, row)) for row in rows]
 
 
-def places(year: int, state_fips: list[str], county_states: list[str]) -> list[Place]:
-    """Nation, the given states, and all counties of `county_states` (FIPS codes)."""
+def places(year: int, state_fips: list[str], county_states: list[str], tract_states: list[str] | None = None) -> list[Place]:
+    """Nation, the given states, all counties of `county_states`, and all census tracts of `tract_states`."""
     out = [Place("US", "nation", "", "United States", "US")]
     for r in _get(year, [], "state:*"):
         if r["state"] in state_fips:
@@ -39,10 +39,15 @@ def places(year: int, state_fips: list[str], county_states: list[str]) -> list[P
     for s in county_states:
         for r in _get(year, [], "county:*", f"state:{s}"):
             out.append(Place(r["state"] + r["county"], "county", r["state"], r["NAME"].split(",")[0]))
+    for s in tract_states or []:
+        for r in _get(year, [], "tract:*", f"state:{s} county:*"):
+            out.append(Place(r["state"] + r["county"] + r["tract"], "tract", r["state"] + r["county"],
+                             r["NAME"].split(";")[0].split(",")[0]))
     return out
 
 
-def acs5(indicator: Indicator, year: int, state_fips: list[str], county_states: list[str]) -> list[Value]:
+def acs5(indicator: Indicator, year: int, state_fips: list[str], county_states: list[str],
+         tract_states: list[str] | None = None) -> list[Value]:
     """params: {"var": "B19013_001E"} or {"num": [...vars], "den": [...vars]} for a ratio."""
     p = indicator.params
     vars_ = [p["var"]] if "var" in p else p["num"] + p["den"]
@@ -66,4 +71,8 @@ def acs5(indicator: Indicator, year: int, state_fips: list[str], county_states: 
         for r in _get(year, vars_, "county:*", f"state:{s}"):
             if (x := val(r)) is not None:
                 out.append(Value(r["state"] + r["county"], indicator.id, year, x))
+    for s in tract_states or []:
+        for r in _get(year, vars_, "tract:*", f"state:{s} county:*"):
+            if (x := val(r)) is not None:
+                out.append(Value(r["state"] + r["county"] + r["tract"], indicator.id, year, x))
     return out

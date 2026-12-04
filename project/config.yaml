@@ -8,6 +8,8 @@ states:
             UT, VT, VA, WA, WV, WI, WY]
   # states with county-level detail in v0.1
   detail: [NC, VA, TX, PA, GA, CA, MA, CO]
+  # states with census-tract detail (sub-county areas); zoning and grid-capacity tags added where data exists
+  tracts: [NC, VA, TX, PA, GA, CA, MA, CO]
 
 years:
   start: 2010
@@ -18,7 +20,14 @@ projection:
   indicator: res_price
   to_year: 2030
 
-show_draft_options: false   # options appear only once reviewed with sources
+# Community options: county figures are computed only after an option passes the validation gate
+# (idea -> evidence -> validated -> published). Others show precedent, reference figures and the
+# "works locally if" condition. Adoption is a scenario setting the user can change in the app.
+about: >-
+  Independent, non-commercial research project, built in a personal capacity and not affiliated with
+  any employer. Not designed to earn money for its author; no option is paid for or promoted by anyone.
+  A thank-you to the communities that have supported me. Public data only; every figure links to its
+  source. — Lalith Mudiganti
 
 # AI routing: free tiers first, paid fallback, hard monthly cap. Edit freely — no code change needed.
 ai:

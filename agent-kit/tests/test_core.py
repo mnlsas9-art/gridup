@@ -15,11 +15,14 @@ REG = ROOT / "project" / "registry"
 
 
 def test_registries_valid():
+    from agentkit.schema import load_channels
     inds, opts = load_indicators(REG / "indicators.csv"), load_options(REG / "options.csv")
+    chans = load_channels(REG / "channels.csv")
     places = [Place("US", "nation", "", "US", "US")]
-    rep = validate(places, inds, opts)
+    rep = validate(places, inds, opts, channel_ids={c.id for c in chans})
     assert rep.ok, rep.errors
-    assert len(inds) == 15 and len(opts) == 9
+    assert len(inds) == 15 and len(opts) == 12 and len(chans) == 16
+    assert all(o.works_locally_if for o in opts if o.economic_status != "watch")
 
 
 def test_rollup_sum_and_wmean():
@@ -41,14 +44,18 @@ def test_projection_band():
     assert abs(p["cagr"] - 0.03) < 1e-9 and p["low"] <= p["central"] <= p["high"] + 1e-9
 
 
-def test_economics_and_rank():
-    from agentkit.schema import Option
-    o = Option("x", "x", "mature", ["generation"], "households", 0.1, 10000, 1000, 5, 2, 25, [], "s", "reviewed", "0.1")
-    r = economics.evaluate(o, "37001", 50000)
-    assert r.units == 5000 and r.investment_usd == 5e7 and r.annual_savings_usd == 5e6
-    assert r.payback_years == 10 and r.build_jobs == 250 and r.permanent_jobs == 10
-    o2 = Option("y", "y", "mature", [], "households", None, None, None, None, None, None, [], "", "needs_research", "0.1")
-    assert economics.evaluate(o2, "37001", 50000) is None
+def test_economics_community():
+    opts = {o.id: o for o in load_options(REG / "options.csv")}
+    cs = economics.evaluate(opts["community_solar_garden"], "37183", 100000, 1800)
+    assert cs.participating_households == 10000
+    assert cs.investment_usd == 10000 * 7200
+    assert abs(cs.annual_household_savings_usd - 10000 * 180) < 1e-6
+    assert cs.payback_years is None            # %-of-bill saving is the household share only
+    assert abs(cs.build_job_years - 72e6 / 1e6 * 7) < 1e-9
+    geo = economics.evaluate(opts["neighborhood_geothermal_network"], "37183", 100000, 1800)
+    assert abs(geo.projects - 5000 / 135) < 1e-9 and abs(geo.investment_usd - 5000 / 135 * 7.5e6) < 1e-3
+    assert geo.annual_household_savings_usd is None
+    assert economics.evaluate(opts["second_life_ev_battery"], "37183", 100000, 1800) is None  # evidence only
 
 
 def test_derive_safe_eval():
@@ -83,7 +90,8 @@ def test_offline_run_end_to_end():
     tmp = Path(tempfile.mkdtemp()) / "proj"
     shutil.copytree(ROOT / "project" / "registry", tmp / "registry")
     places = [Place("US", "nation", "", "United States", "US"), Place("37", "state", "US", "North Carolina", "NC"),
-              Place("37001", "county", "37", "Alpha County"), Place("37003", "county", "37", "Beta County")]
+              Place("37001", "county", "37", "Alpha County"), Place("37003", "county", "37", "Beta County"),
+              Place("37001000100", "tract", "37001", "Census Tract 1"), Place("37001000200", "tract", "37001", "Census Tract 2")]
     vals = []
     for y in range(2015, 2026):
         for pid, price in (("US", 13.0), ("37", 11.0)):
@@ -91,13 +99,14 @@ def test_offline_run_end_to_end():
                      Value(pid, "res_revenue", y, 5e9), Value(pid, "res_customers", y, 4e6),
                      Value(pid, "res_sales_kwh", y, 5e10)]
         vals.append(Value("US", "cpi_u", y, 240 * 1.025 ** (y - 2015)))
+    for pid, hh in (("37001000100", 25000), ("37001000200", 35000)):
+        vals += [Value(pid, "households", 2024, hh), Value(pid, "median_hh_income", 2024, 55000)]
     for pid, hh in (("37001", 60000), ("37003", 40000)):
         vals += [Value(pid, "households", 2024, hh), Value(pid, "occupied_units", 2024, hh),
                  Value(pid, "owner_occupied", 2024, hh * 0.6), Value(pid, "median_hh_income", 2024, 60000)]
     write_places(tmp / "data" / "places.csv", places)
     write_values(tmp / "data" / "values_source.csv", vals)
     cfg = yaml.safe_load((ROOT / "project" / "config.yaml").read_text())
-    cfg["show_draft_options"] = False
     rep = data_agent.run(tmp, cfg, fetch=False, llm_client=None)
     nation = json.loads((tmp / "site/data/nation.json").read_text())
     nc = json.loads((tmp / "site/data/state-37.json").read_text())
@@ -105,10 +114,16 @@ def test_offline_run_end_to_end():
     assert nation["37"]["series"]["households"]["2024"] == 100000        # rolled up from counties
     assert nc["37001"]["origin"]["res_price"] == "inherited"
     assert nc["37001"]["projection"]["to_year"] == 2030
-    assert nc["37001"]["options"] == []        # all options still need research -> none shown
+    ids = {o["option_id"] for o in nc["37001"]["options"]}
+    assert ids == {"community_solar_garden", "neighborhood_geothermal_network"}
+    tr = json.loads((tmp / "site/data/tracts-37.json").read_text())
+    t1 = {o["option_id"]: o for o in tr["37001000100"]["options"]}
+    assert abs(t1["community_solar_garden"]["annual_household_savings_usd"] - 2500 * 0.10 * (5e9/4e6/12) * 12) < 1e-3
+    meta = json.loads((tmp / "site/data/meta.json").read_text())
+    assert len(meta["channels"]) == 16 and all(p["level"] != "tract" for p in meta["places"])
     b = nc["37001"]["series"]["bill_income_share"]["2024"]
     assert abs(b - (5e9/4e6/12*12/60000)) < 1e-5   # inherited bill / county income (site rounds to 6 dp)
-    assert rep["places"] == 4
+    assert rep["places"] == 6
 
 
 if __name__ == "__main__":

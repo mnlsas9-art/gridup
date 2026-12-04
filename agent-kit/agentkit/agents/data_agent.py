@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .. import economics, rollup
 from ..connectors import bls, census, eia
-from ..schema import (Indicator, Place, Value, load_indicators, load_options, validate,
+from ..schema import (Indicator, Place, Value, load_channels, load_indicators, load_options, validate,
                       write_places, write_values)
 
 # ---------- safe arithmetic for derived indicators ----------
@@ -104,23 +104,25 @@ def run(project_dir: Path, config: dict, fetch: bool = True, llm_client=None) ->
     site = project_dir / "site" / "data"
     indicators = load_indicators(reg / "indicators.csv")
     options = load_options(reg / "options.csv")
+    channels = load_channels(reg / "channels.csv")
 
     states = config["states"]["compare"]          # all states shown in comparisons (postal codes)
     detail = config["states"]["detail"]           # states with county detail
     abbr_to_fips = {a: f for f, a in census.STATE_ABBR.items()}
     s_fips = [abbr_to_fips[a] for a in states]
     d_fips = [abbr_to_fips[a] for a in detail]
+    t_fips = [abbr_to_fips[a] for a in config["states"].get("tracts", detail)]
     y0, y1, acs_year = config["years"]["start"], config["years"]["end"], config["years"]["acs"]
 
     if fetch:
-        places = census.places(acs_year, s_fips, d_fips)
+        places = census.places(acs_year, s_fips, d_fips, t_fips)
         values: list[Value] = []
         eia_map = {a: abbr_to_fips[a] for a in states} | {"US": "US"}
         for ind in indicators:
             if ind.connector == "eia.retail_sales":
                 values += eia.retail_sales(ind, eia_map, y0, y1)
             elif ind.connector == "census.acs5":
-                values += census.acs5(ind, acs_year, s_fips, d_fips)
+                values += census.acs5(ind, acs_year, s_fips, d_fips, t_fips)
             elif ind.connector == "bls.cpi":
                 values += bls.cpi(ind, y0, y1)
         write_places(data / "places.csv", places)
@@ -136,7 +138,7 @@ def run(project_dir: Path, config: dict, fetch: bool = True, llm_client=None) ->
     values = rollup.inherit_down(places, inherit, values)
     values = derive(indicators, values)
 
-    rep = validate(places, indicators, options, values)
+    rep = validate(places, indicators, options, values, {c.id for c in channels})
     if not rep.ok:
         raise ValueError("validation failed:\n" + "\n".join(rep.errors))
     write_values(data / "values.csv", values)
@@ -153,53 +155,79 @@ def run(project_dir: Path, config: dict, fetch: bool = True, llm_client=None) ->
         except Exception as e:  # never block a refresh on the AI note
             note = f"(AI note unavailable: {e})"
 
-    _write_site(site, places, indicators, options, values, config)
+    _write_site(site, places, indicators, options, channels, values, config)
     report = {"places": len(places), "values": len(values), "warnings": rep.warnings,
               "anomalies": flags, "anomaly_note": note}
     (data / "refresh_report.json").write_text(json.dumps(report, indent=2))
     return report
 
 
-def _place_block(pid: str, vals: dict, options, config) -> dict:
-    """Indicators (as year series) + option economics + projection for one place."""
-    series = defaultdict(dict)
-    origin = {}
-    for (p, ind, yr), v in vals.items():
-        if p == pid:
-            series[ind][yr] = round(v.value, 6)
-            origin[ind] = v.origin
-    series = {k: dict(sorted(v.items())) for k, v in sorted(series.items())}
-    latest = {k: s[max(s)] for k, s in series.items()}
+def _place_block(pid: str, series_by_place: dict, options, config, bill_override: float | None = None,
+                 with_projection: bool = True) -> dict:
+    """Indicators (as year series) + community-option economics + projection for one place."""
+    entry = series_by_place.get(pid, {})
+    series = {k: dict(sorted(v.items())) for k, v in sorted(entry.get("series", {}).items())}
+    origin = entry.get("origin", {})
+    latest = {k: s[max(s)] for k, s in series.items() if s}
+    monthly = latest.get("avg_monthly_bill", bill_override)
+    annual_bill = monthly * 12 if monthly else None
     results = []
     for o in options:
-        if o.status not in ("reviewed", "published") and not config.get("show_draft_options"):
-            continue
-        r = economics.evaluate(o, pid, latest.get(o.eligible_indicator))
+        r = economics.evaluate(o, pid, latest.get("households"), annual_bill)
         if r:
             results.append(r.to_dict())
-    proj_ind = config["projection"]["indicator"]
-    proj = projection(series.get(proj_ind, {}), config["projection"]["to_year"])
-    return {"series": series, "origin": origin, "options": results, "projection": proj}
+    block = {"series": series, "origin": origin, "options": results}
+    if with_projection:
+        block["projection"] = projection(series.get(config["projection"]["indicator"], {}),
+                                         config["projection"]["to_year"])
+    return block
 
 
-def _write_site(site: Path, places: list[Place], indicators, options, values, config) -> None:
+def _index(values) -> dict:
+    out: dict = defaultdict(lambda: {"series": defaultdict(dict), "origin": {}})
+    for v in values:
+        e = out[v.place_id]
+        e["series"][v.indicator_id][v.year] = round(v.value, 6)
+        e["origin"][v.indicator_id] = v.origin
+    return out
+
+
+def _write_site(site: Path, places: list[Place], indicators, options, channels, values, config) -> None:
+    from dataclasses import asdict
     site.mkdir(parents=True, exist_ok=True)
-    vals = {(v.place_id, v.indicator_id, v.year): v for v in values}
+    idx = _index(values)
     meta = {
         "version": config["version"],
+        "about": config.get("about", ""),
         "indicators": [{k: getattr(i, k) for k in ("id", "name", "unit", "group", "source", "method",
                                                    "version_added")} for i in indicators],
-        "options": [{k: getattr(o, k) for k in ("id", "name", "tier", "bill_lines", "funding", "sources",
-                                                "status", "notes", "version_added")} for o in options],
+        "options": [asdict(o) for o in options],
+        "channels": [asdict(c) for c in channels],
         "places": [{"id": p.id, "level": p.level, "parent": p.parent_id, "name": p.name, "abbr": p.abbr}
-                   for p in places],
+                   for p in places if p.level != "tract"],
         "detail_states": config["states"]["detail"],
+        "tract_states": config["states"].get("tracts", config["states"]["detail"]),
     }
     (site / "meta.json").write_text(json.dumps(meta, separators=(",", ":")))
-    nation = {p.id: _place_block(p.id, vals, options, config) for p in places if p.level in ("nation", "state")}
+    nation = {p.id: _place_block(p.id, idx, options, config) for p in places if p.level in ("nation", "state")}
     (site / "nation.json").write_text(json.dumps(nation, separators=(",", ":")))
-    for st in [p for p in places if p.level == "state"]:
-        counties = {p.id: _place_block(p.id, vals, options, config)
-                    for p in places if p.level == "county" and p.parent_id == st.id}
-        if counties:
-            (site / f"state-{st.id}.json").write_text(json.dumps(counties, separators=(",", ":")))
+    counties_by_state = defaultdict(list)
+    tracts_by_county = defaultdict(list)
+    for p in places:
+        if p.level == "county":
+            counties_by_state[p.parent_id].append(p)
+        elif p.level == "tract":
+            tracts_by_county[p.parent_id].append(p)
+    for st, counties in counties_by_state.items():
+        blocks = {c.id: _place_block(c.id, idx, options, config) for c in counties}
+        (site / f"state-{st}.json").write_text(json.dumps(blocks, separators=(",", ":")))
+        tract_blocks = {}
+        for c in counties:
+            bill = blocks[c.id]["series"].get("avg_monthly_bill", {})
+            bill_latest = bill[max(bill)] if bill else None
+            for t in tracts_by_county.get(c.id, []):
+                b = _place_block(t.id, idx, options, config, bill_override=bill_latest, with_projection=False)
+                b["name"] = t.name
+                tract_blocks[t.id] = b
+        if tract_blocks:
+            (site / f"tracts-{st}.json").write_text(json.dumps(tract_blocks, separators=(",", ":")))

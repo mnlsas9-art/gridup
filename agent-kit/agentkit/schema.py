@@ -14,9 +14,11 @@ import json
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
-LEVELS = ("nation", "state", "county")
+LEVELS = ("nation", "state", "county", "tract")
 TIERS = ("mature", "in_process", "future")
-STATUSES = ("draft", "needs_research", "reviewed", "published")
+# validation gate: idea -> evidence -> validated -> published
+VALIDATION = ("idea", "evidence", "validated", "published")
+ECON_STATUS = ("works_today", "works_some_places", "not_yet_economic", "watch", "local_study")
 BILL_LINES = ("generation", "transmission", "distribution", "other")
 
 
@@ -55,22 +57,41 @@ class Value:
 
 @dataclass
 class Option:
+    """A community-scale project type. County figures are computed only when validation is
+    'validated' or 'published' AND capex and savings inputs exist; otherwise the app shows the
+    precedent, reference figures and break-even condition."""
     id: str
     name: str
     tier: str
+    economic_status: str
+    validation: str
     bill_lines: list[str]
-    eligible_indicator: str        # indicator that counts eligible units (e.g. owner-occupied homes)
-    adoption_rate: float | None    # share of eligible units assumed to take part
-    unit_cost_usd: float | None
-    savings_per_unit_usd_yr: float | None
-    jobs_build_per_musd: float | None     # construction/installation job-years per $1M
-    jobs_permanent_per_1000_units: float | None
-    life_years: float | None
-    funding: list[str]             # government | private_big | private_small | individual
+    project_unit: str                       # e.g. "shared solar garden", "geothermal network"
+    households_per_project: float | None
+    capex_per_household_usd: float | None
+    capex_per_project_usd: float | None
+    savings_pct_of_bill: float | None       # household saving as share of the area's average bill
+    savings_per_household_usd_yr: float | None
+    jobs_build_per_musd: float | None       # job-years per $1M invested
+    default_adoption: float | None          # scenario setting, user-adjustable in the app
+    channels: list[str]                     # ids from channels.csv
+    precedent: str
+    reference_figures: str
+    works_locally_if: str
     sources: str
-    status: str
     version_added: str
-    notes: str = ""
+
+
+@dataclass
+class Channel:
+    id: str
+    name: str
+    who_funds: str
+    how_repaid: str
+    utility_role: str
+    needs_government: str                   # no | optional | yes
+    caution: str
+    sources: str
 
 
 def _split(s: str) -> list[str]:
@@ -105,17 +126,24 @@ def load_options(path: Path) -> list[Option]:
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
             out.append(Option(
-                id=r["id"], name=r["name"], tier=r["tier"], bill_lines=_split(r["bill_lines"]),
-                eligible_indicator=r["eligible_indicator"], adoption_rate=_num(r["adoption_rate"]),
-                unit_cost_usd=_num(r["unit_cost_usd"]),
-                savings_per_unit_usd_yr=_num(r["savings_per_unit_usd_yr"]),
+                id=r["id"], name=r["name"], tier=r["tier"], economic_status=r["economic_status"],
+                validation=r["validation"], bill_lines=_split(r["bill_lines"]), project_unit=r["project_unit"],
+                households_per_project=_num(r["households_per_project"]),
+                capex_per_household_usd=_num(r["capex_per_household_usd"]),
+                capex_per_project_usd=_num(r["capex_per_project_usd"]),
+                savings_pct_of_bill=_num(r["savings_pct_of_bill"]),
+                savings_per_household_usd_yr=_num(r["savings_per_household_usd_yr"]),
                 jobs_build_per_musd=_num(r["jobs_build_per_musd"]),
-                jobs_permanent_per_1000_units=_num(r["jobs_permanent_per_1000_units"]),
-                life_years=_num(r["life_years"]), funding=_split(r["funding"]),
-                sources=r["sources"], status=r["status"], version_added=r["version_added"],
-                notes=r.get("notes", ""),
+                default_adoption=_num(r["default_adoption"]), channels=_split(r["channels"]),
+                precedent=r["precedent"], reference_figures=r["reference_figures"],
+                works_locally_if=r["works_locally_if"], sources=r["sources"], version_added=r["version_added"],
             ))
     return out
+
+
+def load_channels(path: Path) -> list[Channel]:
+    with open(path, newline="") as f:
+        return [Channel(**r) for r in csv.DictReader(f)]
 
 
 def load_values(path: Path) -> list[Value]:
@@ -155,7 +183,7 @@ class ValidationReport:
 
 
 def validate(places: list[Place], indicators: list[Indicator], options: list[Option],
-             values: list[Value] | None = None) -> ValidationReport:
+             values: list[Value] | None = None, channel_ids: set[str] | None = None) -> ValidationReport:
     rep = ValidationReport()
     pid = {p.id for p in places}
     for p in places:
@@ -180,20 +208,21 @@ def validate(places: list[Place], indicators: list[Indicator], options: list[Opt
     for o in options:
         if o.tier not in TIERS:
             rep.errors.append(f"option {o.id}: bad tier {o.tier}")
-        if o.status not in STATUSES:
-            rep.errors.append(f"option {o.id}: bad status {o.status}")
-        if o.eligible_indicator and o.eligible_indicator not in iid:
-            rep.errors.append(f"option {o.id}: eligible_indicator {o.eligible_indicator} not in registry")
+        if o.economic_status not in ECON_STATUS:
+            rep.errors.append(f"option {o.id}: bad economic_status {o.economic_status}")
+        if o.validation not in VALIDATION:
+            rep.errors.append(f"option {o.id}: bad validation {o.validation}")
         for b in o.bill_lines:
             if b not in BILL_LINES:
                 rep.errors.append(f"option {o.id}: bad bill line {b}")
-        if o.status in ("reviewed", "published"):
-            missing = [k for k in ("adoption_rate", "unit_cost_usd", "savings_per_unit_usd_yr")
-                       if getattr(o, k) is None]
-            if missing or not o.sources:
-                rep.errors.append(f"option {o.id}: {o.status} but missing {missing or 'sources'}")
-        elif o.status == "needs_research":
-            rep.warnings.append(f"option {o.id}: needs research before it can be shown")
+        if o.validation in ("validated", "published") and not o.sources:
+            rep.errors.append(f"option {o.id}: {o.validation} but no sources")
+        if o.economic_status != "watch" and not o.works_locally_if:
+            rep.warnings.append(f"option {o.id}: no break-even condition stated")
+        if channel_ids is not None:
+            for c in o.channels:
+                if c not in channel_ids:
+                    rep.errors.append(f"option {o.id}: unknown channel {c}")
 
     if values:
         for v in values:

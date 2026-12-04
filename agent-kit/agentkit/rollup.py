@@ -21,8 +21,8 @@ def rollup(places: list[Place], indicators: list[Indicator], values: list[Value]
     have = {(v.place_id, v.indicator_id, v.year): v for v in values}
 
     out = list(values)
-    # county -> state -> nation, deepest first
-    for parent_level in ("state", "nation"):
+    # tract -> county -> state -> nation, deepest first
+    for parent_level in ("county", "state", "nation"):
         parents = [p.id for p in places if p.level == parent_level]
         for ind in indicators:
             if ind.rollup == "none":
@@ -51,17 +51,25 @@ def rollup(places: list[Place], indicators: list[Indicator], values: list[Value]
 
 
 def inherit_down(places: list[Place], indicator_ids: list[str], values: list[Value]) -> list[Value]:
-    """Give counties their state's value for indicators only published at state level
-    (e.g. state average retail price in v0.1). Marked origin='inherited' so the app can say so."""
-    by = {(v.place_id, v.indicator_id, v.year): v for v in values}
+    """Give counties their state's value for indicators only published at a higher level (e.g.
+    state average retail price in v0.1). Marked origin='inherited' so the app can say so.
+    Tracts are not filled (that would multiply storage); the app reads the county value."""
+    wanted = set(indicator_ids)
+    series: dict[tuple[str, str], dict[int, Value]] = defaultdict(dict)
+    for v in values:
+        if v.indicator_id in wanted:
+            series[(v.place_id, v.indicator_id)][v.year] = v
     out = list(values)
-    for p in places:
-        if p.level != "county":
-            continue
-        for iid in indicator_ids:
-            for (pl, ii, yr), v in list(by.items()):
-                if pl == p.parent_id and ii == iid and (p.id, iid, yr) not in by:
+    order = {"county": 0}
+    for p in sorted((p for p in places if p.level in order), key=lambda p: order[p.level]):
+        for iid in wanted:
+            parent = series.get((p.parent_id, iid))
+            if not parent:
+                continue
+            mine = series[(p.id, iid)]
+            for yr, v in parent.items():
+                if yr not in mine:
                     nv = Value(p.id, iid, yr, v.value, "inherited")
-                    by[(p.id, iid, yr)] = nv
+                    mine[yr] = nv
                     out.append(nv)
     return out
