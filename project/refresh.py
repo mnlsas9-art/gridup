@@ -16,7 +16,21 @@ from agentkit.agents import data_agent  # noqa: E402
 from agentkit.llm import Client  # noqa: E402
 
 
+def load_env(path: Path) -> None:
+    """Read KEY=value lines from a local .env file (never committed; see .gitignore).
+    Values already set in the environment (e.g. GitHub secrets) take priority."""
+    import os
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
 def main() -> None:
+    load_env(HERE.parent / ".env")
     config = yaml.safe_load((HERE / "config.yaml").read_text())
     client = Client(config["ai"], HERE / "data" / "ai_ledger.json")
     report = data_agent.run(HERE, config, fetch="--offline" not in sys.argv, llm_client=client)
