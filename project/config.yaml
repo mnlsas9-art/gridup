@@ -1,0 +1,34 @@
+# GridUp — Grid from the Ground Up (gobeyondbig.org/gridup)
+version: "0.1.0"
+
+states:
+  # every state appears in the state-comparison view
+  compare: [AL, AK, AZ, AR, CA, CO, CT, DE, DC, FL, GA, HI, ID, IL, IN, IA, KS, KY, LA, ME, MD, MA,
+            MI, MN, MS, MO, MT, NE, NV, NH, NJ, NM, NY, NC, ND, OH, OK, OR, PA, RI, SC, SD, TN, TX,
+            UT, VT, VA, WA, WV, WI, WY]
+  # states with county-level detail in v0.1
+  detail: [NC, VA, TX, PA, GA, CA, MA, CO]
+
+years:
+  start: 2010
+  end: 2025
+  acs: 2024          # ACS 5-year release year; set back one year if the API reports it unavailable
+
+projection:
+  indicator: res_price
+  to_year: 2030
+
+show_draft_options: false   # options appear only once reviewed with sources
+
+# AI routing: free tiers first, paid fallback, hard monthly cap. Edit freely — no code change needed.
+ai:
+  models:
+    ask:        [gemini/gemini-3.1-flash-lite@free, anthropic/claude-haiku-5-5]
+    brief:      [anthropic/claude-haiku-5-5]
+    data_check: [gemini/gemini-3.1-flash-lite@free, anthropic/claude-haiku-5-5]
+    research:   [anthropic/claude-sonnet-5-5]
+  prices_per_mtok:              # USD per million tokens [input, output]
+    anthropic/claude-haiku-5-5:  [0.10, 0.50]
+    anthropic/claude-sonnet-5-5: [2.00, 10.00]
+    gemini/gemini-3.1-flash-lite: [0.25, 1.50]
+  monthly_cap_usd: 10

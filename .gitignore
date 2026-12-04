@@ -1,0 +1,4 @@
+project/data/ai_ledger.json
+__pycache__/
+*.pyc
+.env
