@@ -168,6 +168,7 @@ def _place_block(pid: str, vals: dict, options, config) -> dict:
         if p == pid:
             series[ind][yr] = round(v.value, 6)
             origin[ind] = v.origin
+    series = {k: dict(sorted(v.items())) for k, v in sorted(series.items())}
     latest = {k: s[max(s)] for k, s in series.items()}
     results = []
     for o in options:
