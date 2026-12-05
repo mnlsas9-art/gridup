@@ -183,6 +183,17 @@ def _place_block(pid: str, series_by_place: dict, options, config, bill_override
     return block
 
 
+def _load_rows(path: Path) -> list[dict]:
+    import csv
+    if not path.exists():
+        return []
+    with open(path, newline="") as f:
+        rows = list(csv.DictReader(f))
+    for r in rows:
+        r["scope"] = [x.strip() for x in r["scope"].split("|") if x.strip()]
+    return rows
+
+
 def _index(values) -> dict:
     out: dict = defaultdict(lambda: {"series": defaultdict(dict), "origin": {}})
     for v in values:
@@ -203,6 +214,8 @@ def _write_site(site: Path, places: list[Place], indicators, options, channels, 
                                                    "version_added")} for i in indicators],
         "options": [asdict(o) for o in options],
         "channels": [asdict(c) for c in channels],
+        # forward pressures the backward-looking trend line cannot show (sourced statements)
+        "pressures": _load_rows(site.parent.parent / "registry" / "pressures.csv"),
         "places": [{"id": p.id, "level": p.level, "parent": p.parent_id, "name": p.name, "abbr": p.abbr}
                    for p in places if p.level != "tract"],
         "detail_states": config["states"]["detail"],

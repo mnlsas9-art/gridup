@@ -88,6 +88,7 @@ async function render() {
   fillPickers(r);
   renderHero(level, place, block, priceBlock, parentNames, r);
   renderProblem(priceBlock, block, level);
+  renderPressures(r.st);
   renderHere(block, level);
   renderOptions(place, block, priceBlock, level);
   renderCompare(r.st);
@@ -122,8 +123,34 @@ function renderHero(level, place, block, priceBlock, parents, r) {
   const proj = priceBlock.projection;
   $("lede").textContent = priceChg != null
     ? `The price per kWh is ${priceChg >= 0 ? "up" : "down"} ${Math.abs(Math.round(priceChg * 100))}% since ${p0.year}, against ${Math.round(cpiChg * 100)}% general inflation.` +
-      (proj ? ` If nothing changes, it reaches about ${fmt.cents(proj.central)} by ${proj.to_year} (range ${fmt.cents(proj.low)}–${fmt.cents(proj.high)}), from ${fmt.cents(p1.value)} today.` : "")
+      (proj ? ` On past trends alone it reaches about ${fmt.cents(proj.central)} by ${proj.to_year} (range ${fmt.cents(proj.low)}–${fmt.cents(proj.high)}), from ${fmt.cents(p1.value)} today.` : "") +
+      ` That trend does not yet include ${pressureSummary(r.st)}, which push prices further.`
     : "";
+}
+
+const PTYPE = {
+  data_center_demand: "Data-center demand", utility_spending: "Grid spending", grid_delay: "Grid delays",
+  capacity_price: "Capacity prices", rate_case: "Approved rate changes",
+};
+function pressuresFor(st) {
+  const abbr = st ? placeById(st)?.abbr : null;
+  const all = state.meta.pressures || [];
+  return [...all.filter((p) => abbr && p.scope.includes(abbr)), ...all.filter((p) => p.scope.includes("US"))];
+}
+function pressureSummary(st) {
+  const abbr = st ? placeById(st)?.abbr : null;
+  const local = (state.meta.pressures || []).some((p) => abbr && p.scope.includes(abbr) && p.type === "data_center_demand");
+  return local ? `the surge in data-center demand here and the years-long delays in connecting new supply to the grid`
+               : `rising data-center demand nationally and the years-long delays in connecting new supply to the grid`;
+}
+function renderPressures(st) {
+  const abbr = st ? placeById(st)?.abbr : null;
+  const name = st ? placeById(st)?.name : null;
+  $("pressure-list").innerHTML = pressuresFor(st).map((p) => {
+    const where = p.scope.includes("US") ? "United States" : (p.scope.length > 1 ? `PJM grid region (incl. ${esc(name)})` : esc(name));
+    return `<li><div class="ptype">${PTYPE[p.type] || esc(p.type)}<span class="pwhere">${where}</span></div>
+      <div><p>${esc(p.statement)}</p><span class="psrc">Source: <a href="${esc(p.url)}" rel="noopener" target="_blank">${esc(p.source_name)}</a>, ${esc(p.as_of)}</span></div></li>`;
+  }).join("");
 }
 
 function renderProblem(priceBlock, block, level) {
@@ -145,7 +172,7 @@ function renderProblem(priceBlock, block, level) {
     }
     band = pts;
   }
-  $("legend-price").innerHTML = series.map((sr) => `<span><i style="background:${sr.color}"></i>${sr.name}</span>`).join("") + (band ? `<span><i class="dash"></i>If nothing changes (with range)</span>` : "");
+  $("legend-price").innerHTML = series.map((sr) => `<span><i style="background:${sr.color}"></i>${sr.name}</span>`).join("") + (band ? `<span><i class="dash"></i>Past trend carried forward (with range)</span>` : "");
   lineChart($("chart-price"), series, band, base);
   $("chart-price").setAttribute("aria-label", `Electricity price indexed to ${base?.year ?? ""} compared with inflation`);
   $("price-note").textContent = (level === "county" || level === "tract") && priceBlock.origin?.res_price === "inherited"
@@ -159,7 +186,7 @@ function renderProblem(priceBlock, block, level) {
     ["Average monthly bill", bill ? `${fmt.usd(bill.value)}<small>${bill.year}</small>` : "—"],
     ["Price per kWh", p1 ? `${fmt.cents(p1.value)}<small>${p1.year}</small>` : "—"],
     ["Bill as share of median income", shareCalc != null ? fmt.pct(shareCalc, 1) : "—"],
-    ["2030 if nothing changes", proj ? `${fmt.cents(proj.central)}<small>${fmt.cents(proj.low)}–${fmt.cents(proj.high)}</small>` : "—"],
+    ["2030 on past trend alone", proj ? `${fmt.cents(proj.central)}<small>${fmt.cents(proj.low)}–${fmt.cents(proj.high)}</small>` : "—"],
   ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
 }
 
@@ -313,7 +340,7 @@ function lineChart(el, series, band, base) {
     let html = `<strong>${yr}</strong>`;
     for (const s of series) { const v = s.raw[yr]; if (v != null) html += `<br>${s.name}: ${s.unit === "¢/kWh" ? fmt.cents(v) : v.toFixed(1)} (index ${s.pts.find((q) => q[0] === yr)?.[1].toFixed(0)})`; }
     const b = band?.find((q) => q[0] === yr);
-    if (b && yr > band[0][0]) html += `<br>If nothing changes: ${fmt.cents((b[2] * base.value) / 100)} (range ${fmt.cents((b[1] * base.value) / 100)}–${fmt.cents((b[3] * base.value) / 100)})`;
+    if (b && yr > band[0][0]) html += `<br>Past trend carried forward: ${fmt.cents((b[2] * base.value) / 100)} (range ${fmt.cents((b[1] * base.value) / 100)}–${fmt.cents((b[3] * base.value) / 100)})`;
     showTip(html, e.clientX, e.clientY);
   });
   hit.addEventListener("mouseleave", () => { xh.setAttribute("visibility", "hidden"); hideTip(); });
