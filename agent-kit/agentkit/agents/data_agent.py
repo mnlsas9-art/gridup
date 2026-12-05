@@ -221,13 +221,14 @@ def _write_site(site: Path, places: list[Place], indicators, options, channels, 
     for st, counties in counties_by_state.items():
         blocks = {c.id: _place_block(c.id, idx, options, config) for c in counties}
         (site / f"state-{st}.json").write_text(json.dumps(blocks, separators=(",", ":")))
-        tract_blocks = {}
         for c in counties:
             bill = blocks[c.id]["series"].get("avg_monthly_bill", {})
             bill_latest = bill[max(bill)] if bill else None
+            tract_blocks = {}
             for t in tracts_by_county.get(c.id, []):
                 b = _place_block(t.id, idx, options, config, bill_override=bill_latest, with_projection=False)
                 b["name"] = t.name
                 tract_blocks[t.id] = b
-        if tract_blocks:
-            (site / f"tracts-{st}.json").write_text(json.dumps(tract_blocks, separators=(",", ":")))
+            if tract_blocks:        # one small file per county, loaded only when that county is opened
+                (site / "tracts").mkdir(exist_ok=True)
+                (site / "tracts" / f"{c.id}.json").write_text(json.dumps(tract_blocks, separators=(",", ":")))

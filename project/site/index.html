@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GridUp — Grid from the Ground Up</title>
+<meta name="description" content="Bottom-up grid modernization, county by county: what electricity costs where you are, and community options that can pay their way.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap masthead-row">
+    <a class="brand" href="#" aria-label="GridUp home">
+      <svg viewBox="0 0 40 40" aria-hidden="true" class="brand-mark"><path d="M4 34h32M10 34V18l10-8 10 8v16M15 34v-8h10v8M20 10V4"/></svg>
+      <span><strong>GridUp</strong> <span class="brand-sub">Grid from the Ground Up</span></span>
+    </a>
+    <nav class="picker" aria-label="Choose a place">
+      <label>State <select id="pick-state"></select></label>
+      <label>County <select id="pick-county" disabled></select></label>
+      <label>Area <select id="pick-tract" disabled></select></label>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="wrap" aria-live="polite">
+  <section class="hero">
+    <p class="crumbs" id="crumbs"></p>
+    <h1 id="headline">Loading public data…</h1>
+    <p class="lede" id="lede"></p>
+  </section>
+
+  <section class="block" id="problem">
+    <h2>The problem</h2>
+    <p class="block-intro">Electricity price compared with general inflation, both set to 100 in 2010. The dashed line carries the last ten years forward to 2030 — a scenario if nothing changes, not a forecast.</p>
+    <div class="chart-card">
+      <div class="legend" id="legend-price"></div>
+      <div id="chart-price" class="chart" role="img"></div>
+      <p class="note" id="price-note"></p>
+    </div>
+    <dl class="figures" id="problem-figures"></dl>
+  </section>
+
+  <section class="block" id="here">
+    <h2>What is already here</h2>
+    <dl class="figures" id="here-figures"></dl>
+    <p class="note">Census tracts are shown inside counties. Zoning and grid-capacity tags will be added state by state as utilities and the National Zoning Atlas publish them.</p>
+  </section>
+
+  <section class="block" id="options">
+    <h2>Community options</h2>
+    <p class="block-intro">Community-scale projects only. Figures are calculated for this place where an option has passed the validation gate; the rest show where they already work and what would make them work here. Adoption is a scenario — move the slider.</p>
+    <div id="options-computed" class="computed"></div>
+    <div id="options-other"></div>
+  </section>
+
+  <section class="block" id="channels">
+    <h2>How projects get funded and repaid</h2>
+    <p class="block-intro">Each route works without government money; grants are an added advantage only. Several are built around working with the local utility.</p>
+    <div class="table-wrap"><table id="channel-table"></table></div>
+  </section>
+
+  <section class="block" id="compare">
+    <h2>How states compare</h2>
+    <p class="block-intro">Change in the average residential electricity price per kWh since 2010.</p>
+    <div id="chart-states" class="chart chart-bars" role="img"></div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <h2>About this project</h2>
+    <p id="about"></p>
+    <p class="small" id="version"></p>
+    <p class="small">Sources: U.S. Energy Information Administration, U.S. Census Bureau (ACS 5-year), Bureau of Labor Statistics, and the studies named on each option. Code MIT, content and data CC BY 4.0.</p>
+  </div>
+</footer>
+<div class="tooltip" id="tooltip" role="status" hidden></div>
+<script src="app.js" defer></script>
+</body>
+</html>

@@ -116,7 +116,7 @@ def test_offline_run_end_to_end():
     assert nc["37001"]["projection"]["to_year"] == 2030
     ids = {o["option_id"] for o in nc["37001"]["options"]}
     assert ids == {"community_solar_garden", "neighborhood_geothermal_network"}
-    tr = json.loads((tmp / "site/data/tracts-37.json").read_text())
+    tr = json.loads((tmp / "site/data/tracts/37001.json").read_text())
     t1 = {o["option_id"]: o for o in tr["37001000100"]["options"]}
     assert abs(t1["community_solar_garden"]["annual_household_savings_usd"] - 2500 * 0.10 * (5e9/4e6/12) * 12) < 1e-3
     meta = json.loads((tmp / "site/data/meta.json").read_text())
