@@ -1,0 +1,9 @@
+{
+  // Cloudflare Worker serving the static GridUp site. No build step.
+  "name": "gridup",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./project/site",
+    "not_found_handling": "single-page-application"
+  }
+}
